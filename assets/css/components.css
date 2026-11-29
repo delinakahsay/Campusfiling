@@ -445,6 +445,13 @@ input[type="text"], input[type="number"], input[type="email"], input[type="passw
 
 .ask-toggle:hover { background: var(--btn-accent-bg-hover); }
 
+/* On a phone the full-size button sits over the question being read.
+   Tuck it closer to the corner and make it smaller. */
+@media (max-width: 600px) {
+  .ask-mount { right: 12px; bottom: 12px; }
+  .ask-toggle { padding: 8px 14px; font-size: 13.5px; }
+}
+
 .ask-panel {
   width: min(380px, calc(100vw - 44px));
   max-height: min(540px, calc(100vh - 130px));

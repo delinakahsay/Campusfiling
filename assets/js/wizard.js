@@ -418,8 +418,13 @@ function refreshSummary() {
   const parts = stateSummary(d.states);
   $("sum-ret").textContent = parts.length ? "Federal plus " + parts.join(", ") : "Federal only";
 
-  $("sum-refund").textContent = d.refund >= 0 ? money(d.refund) : money(Math.abs(d.refund)) + " owed";
-  $("sum-refund").style.color = d.refund >= 0 ? "var(--forest)" : "var(--rust)";
+  /* Before any income is entered a bold "$0" reads as a result. Say
+     that nothing has been calculated yet instead. */
+  const pending = d.total === 0 && d.refund === 0;
+  $("sum-refund").classList.toggle("is-pending", pending);
+  $("sum-refund").textContent = pending ? "Not calculated yet"
+    : d.refund >= 0 ? money(d.refund) : money(Math.abs(d.refund)) + " owed";
+  $("sum-refund").style.color = pending ? "" : d.refund >= 0 ? "var(--forest)" : "var(--rust)";
 }
 
 /* ---------- inline reactions ---------- */

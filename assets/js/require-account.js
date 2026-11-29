@@ -51,18 +51,18 @@
     wrap.setAttribute("role", "alert");
     wrap.style.cssText =
       "max-width:34rem;margin:14vh auto;padding:28px 30px;font:16px/1.65 system-ui,sans-serif;" +
-      "border:1px solid #D8D4CC;border-radius:10px;background:#fff;color:#1B2B44";
+      "border:1px solid var(--line,#D8D4CC);border-radius:10px;background:var(--white,#fff);color:var(--ink,#1B2B44)";
     var h = doc.createElement("h1");
     h.style.cssText = "margin:0 0 10px;font-size:22px";
     h.textContent = "The account service is not responding";
     var p = doc.createElement("p");
-    p.style.cssText = "margin:0 0 16px;color:#5A6470";
+    p.style.cssText = "margin:0 0 16px;color:var(--slate,#5A6470)";
     p.textContent = "This tool needs you signed in, and we cannot check that right now. " +
       "It is usually brief. Try again in a moment.";
     var a = doc.createElement("a");
     a.href = location.href;
     a.textContent = "Try again";
-    a.style.cssText = "color:#1C6B4A;font-weight:600";
+    a.style.cssText = "color:var(--forest,#1C6B4A);font-weight:600";
     wrap.appendChild(h); wrap.appendChild(p); wrap.appendChild(a);
     (doc.body || doc.documentElement).appendChild(wrap);
   }
@@ -93,19 +93,19 @@
     wrap.setAttribute("role", "alert");
     wrap.style.cssText =
       "max-width:34rem;margin:14vh auto;padding:28px 30px;font:16px/1.65 system-ui,sans-serif;" +
-      "border:1px solid #D8D4CC;border-radius:10px;background:#fff;color:#1B2B44";
+      "border:1px solid var(--line,#D8D4CC);border-radius:10px;background:var(--white,#fff);color:var(--ink,#1B2B44)";
     var h = doc.createElement("h1");
     h.style.cssText = "margin:0 0 10px;font-size:22px";
     h.textContent = "Your university has released this seat";
     var p = doc.createElement("p");
-    p.style.cssText = "margin:0 0 16px;color:#5A6470";
+    p.style.cssText = "margin:0 0 16px;color:var(--slate,#5A6470)";
     p.textContent = "The filing tools are closed on this account. Anything you saved is still yours: "
       + "you can open, download or delete it from your account page. To have the seat restored, "
       + "contact your student services office.";
     var a = doc.createElement("a");
     a.href = accountUrl;
     a.textContent = "Go to my account";
-    a.style.cssText = "color:#1C6B4A;font-weight:600";
+    a.style.cssText = "color:var(--forest,#1C6B4A);font-weight:600";
     wrap.appendChild(h); wrap.appendChild(p); wrap.appendChild(a);
     (doc.body || doc.documentElement).appendChild(wrap);
   }
