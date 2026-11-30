@@ -77,8 +77,8 @@
     </div>
 
     <div class="privacy-strip">
-      <p class="privacy-head"><span class="privacy-dot" aria-hidden="true"></span> Your documents never leave this tab</p>
-      <p>Your documents stay in this browser and are never stored. Your answers stay here too until you save them to your account. No Social Security number, no bank details. <a href="../privacy.html">How to verify this</a>.</p>
+      <p class="privacy-head"><span class="privacy-dot" aria-hidden="true"></span> Your documents are read in this tab</p>
+      <p>Your documents are read in this browser and never stored. Only if you ask the AI reader for help with one is its text, or a picture of the page, sent to be read, and nothing is kept. Your answers stay here until you save them to your account. No Social Security number, no bank details. <a href="../privacy.html">How to verify this</a>.</p>
       <button type="button" class="btn btn-ghost btn-sm" id="wipe">Erase everything now</button>
       <p class="privacy-confirm" id="wipe-confirm" hidden>
         <span>This clears every answer and removes every file.</span>
@@ -366,9 +366,19 @@
             <div class="money-wrap"><span>$</span><input type="number" id="dividends" min="0" placeholder="0" /></div>
           </div>
           <div class="field">
+            <label for="qualdiv">Of that, qualified dividends</label>
+            <small>Box 1b of the 1099-DIV. Taxed at a lower rate, often 0% for students</small>
+            <div class="money-wrap"><span>$</span><input type="number" id="qualdiv" min="0" placeholder="0" /></div>
+          </div>
+          <div class="field">
             <label for="gains">Stock or crypto gain or loss, 1099-B</label>
             <small>Any sale counts. Enter a loss as a negative number</small>
             <div class="money-wrap"><span>$</span><input type="number" id="gains" placeholder="0" /></div>
+          </div>
+          <div class="field">
+            <label for="ltgains">Of that gain, from things held over a year</label>
+            <small>The long-term part on the 1099-B. Taxed at a lower rate. Leave at 0 for a loss</small>
+            <div class="money-wrap"><span>$</span><input type="number" id="ltgains" min="0" placeholder="0" /></div>
           </div>
           <div class="field">
             <label for="unemp">Unemployment, 1099-G</label>
@@ -573,7 +583,7 @@
   <div class="wrap">
     <div class="footer-legal" style="padding-top:0;border:none">
       <p>Campus Filing is a student project. It is educational software, not tax preparation, and it does not transmit returns. Figures reflect tax year <span data-tax="year">2026</span> rules published in IRS Revenue Procedure 2025-32 and should be confirmed against IRS Publication 501, Publication 970, and your state revenue department before you file.</p>
-      <p>No Social Security numbers, bank account numbers, or uploaded documents are collected or transmitted. <a href="../privacy.html">How we handle data</a></p>
+      <p>No Social Security numbers or bank account numbers are ever collected, and no document is ever stored. <a href="../privacy.html">How we handle data</a></p>
       <p>Copyright 2026 Campus Filing, a student project at the George Washington University School of Business. Not affiliated with the Internal Revenue Service.</p>
       <p class="footer-theme"><button type="button" class="btn btn-ghost btn-sm" id="theme-toggle" aria-pressed="false">Switch to dark</button></p>
       </div>

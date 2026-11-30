@@ -208,7 +208,7 @@ function numSigned(id) {
 }
 
 const MONEY_FIELDS = ["w2wage", "w2fed", "w2state", "tips", "stipend",
-  "segross", "seexp", "interest", "dividends", "unemp", "tuition",
+  "segross", "seexp", "interest", "dividends", "qualdiv", "ltgains", "unemp", "tuition",
   "scholarship", "books", "roomboard", "loanint"];
 
 function collect() {
@@ -341,16 +341,51 @@ function derive() {
   if (A.marketplace === "yes") reasons.push("marketplace insurance requiring Form 8962");
 
   const taxable = Math.max(0, agi - sd);
-  const incomeTax = federalIncomeTax(taxable, TAX);
+
+  /* Qualified dividends and net long-term gain get the 0/15/20% rates.
+     Neither can exceed the total it is part of, and a net loss for the
+     year leaves no long-term gain to favour. */
+  const qualDiv = Math.min(A.qualdiv || 0, A.dividends || 0);
+  const netLongGain = Math.min(A.ltgains || 0, Math.max(0, A.gains || 0));
+  const preferential = qualDiv + netLongGain;
+  const incomeTax = taxWithPreferentialIncome(taxable, preferential, TAX);
+  const ordinaryRateTax = federalIncomeTax(taxable, TAX);
   const seTax = selfEmploymentTax(seNet, TAX);
-  const totalTax = incomeTax + seTax;
-  const refund = (A.w2fed || 0) - totalTax;
+
+  /* Education credit on the student's own return. A dependent's credit
+     belongs on the parents' return, so it is not netted here, and an
+     unknown count of prior AOTC years is not guessed at. Expenses are
+     what remains after tax-free scholarship and stipend money. */
+  const taxFreeAid = ((A.scholarship || 0) - scholarshipExcess) + ((A.stipend || 0) - taxableStipend);
+  const aotcYears = A.aotc === "unknown" || !A.aotc ? null : parseInt(A.aotc, 10);
+  let creditKind = null;
+  if (dep.status === "independent" && qualifiedEd > 0) {
+    if (A.halftime === "yes" && aotcYears !== null && aotcYears < TAX.aotcLifetimeYears) creditKind = "aotc";
+    else if (A.halftime === "no" || (aotcYears !== null && aotcYears >= TAX.aotcLifetimeYears)) creditKind = "llc";
+  }
+  /* LLC expenses are tuition and fees only; AOTC also counts books. */
+  const creditExpenses = Math.max(0, (creditKind === "llc" ? (A.tuition || 0) : qualifiedEd) - taxFreeAid);
+  const refundAllowed = !(A.age !== null && A.age < TAX.studentAgeLimit);
+  const ed = educationCredit(creditKind, creditExpenses, agi, refundAllowed, TAX);
+  const creditUsed = Math.min(ed.nonrefundable, incomeTax);
+  const creditTotal = creditUsed + ed.refundable;
+
+  const totalTax = incomeTax - creditUsed + seTax;
+  const refund = (A.w2fed || 0) - totalTax + ed.refundable;
+
+  /* Form 8615 applies to a dependent student under 24 whose unearned
+     income passes the threshold. It needs a parent's tax rate, which this
+     tool does not ask for, so it is flagged rather than computed. */
+  const kiddieTax = treatAsDependent && unearned > TAX.kiddieTaxThreshold &&
+    A.age !== null && (A.age < TAX.qualifyingChildAge || (A.age < TAX.studentAgeLimit && A.fulltime === "yes"));
 
   return {
     seNet, taxableScholarship, taxableStipend, scholarshipExcess, qualifiedEd, earned, unearned, netGains, total,
     dep, treatAsDependent, sd, halfSe, loanDeduction, agi,
     reasons, mustFile: reasons.length > 0,
     taxable, incomeTax, seTax, totalTax, refund,
+    preferential, preferentialSaving: ordinaryRateTax - incomeTax,
+    creditKind, creditExpenses, creditTotal, creditRefundable: ed.refundable, kiddieTax,
     states: stateReturns()
   };
 }
@@ -1241,7 +1276,8 @@ function validate(step) {
 
 function card(kind, title, paras) {
   return '<div class="result-card is-' + kind + '"><h3>' + title + '</h3>' +
-    paras.map(function (p) { return "<p>" + p + "</p>"; }).join("") + '</div>';
+    paras.filter(function (p) { return p && String(p).trim(); })
+      .map(function (p) { return "<p>" + p + "</p>"; }).join("") + '</div>';
 }
 
 /* ---------- the action list ----------
@@ -1488,7 +1524,8 @@ function buildPlan() {
     (A.w2fed > 0 && !d.mustFile)
       ? "Your employer withheld <strong>" + money(A.w2fed) + "</strong> in federal tax. Withheld tax is a prepayment, not a fee, and you get back whatever exceeds what you owe. Here that looks like the full amount. Filing takes about twenty minutes."
       : (d.refund >= 0
-        ? "Estimated refund of <strong>" + money(d.refund) + "</strong>, from " + money(A.w2fed) + " withheld against roughly " + money(d.totalTax) + " of tax."
+        ? "Estimated refund of <strong>" + money(d.refund) + "</strong>, from " + money(A.w2fed) + " withheld against roughly " + money(d.totalTax) + " of tax" +
+          (d.creditRefundable > 0 ? ", plus " + money(d.creditRefundable) + " of refundable education credit" : "") + "."
         : "You are estimated to <strong>owe " + money(Math.abs(d.refund)) + "</strong>. " +
           (d.seTax > 0 ? "Most of that is self-employment tax on gig income, which nobody withheld for you. " : "") +
           "If you cannot pay it all at once, file on time anyway and set up an IRS payment plan. The late filing penalty is far larger than the late payment penalty."),
@@ -1498,9 +1535,26 @@ function buildPlan() {
   h += card("info", "What this estimate does and does not include", [
     "Included: your standard deduction, federal brackets, self-employment tax, the deduction for half of self-employment tax" +
       (d.loanDeduction > 0 ? ", and " + money(d.loanDeduction) + " of student loan interest" : "") + ".",
-    "Not included: education credits, which are described below but not netted into the number. Qualified dividend and long term capital gain rates, which are treated here as ordinary income and so overstate tax for anyone with investment gains. State tax of any kind. The kiddie tax on large unearned income.",
+    (d.creditTotal > 0
+      ? "Also included: " + money(d.creditTotal) + " of the " + (d.creditKind === "aotc" ? "American Opportunity Credit" : "Lifetime Learning Credit") +
+        (d.creditRefundable > 0 ? ", " + money(d.creditRefundable) + " of it refundable" : "") + ". "
+      : (d.creditKind ? "Your education credit came to nothing this year, because there was no tax for it to reduce or your expenses were covered by tax-free aid. " : "")) +
+    (d.preferential > 0
+      ? "Qualified dividends and long-term gains are taxed at their lower rates" + (d.preferentialSaving > 0.5 ? ", which saves about " + money(d.preferentialSaving) : "") + ". "
+      : ""),
+    "Not included: state tax of any kind" +
+      (d.treatAsDependent ? ", and the education credit, which belongs on the return of whoever claims you" : "") +
+      (A.aotc === "unknown" && !d.treatAsDependent ? ", and the education credit, because the number of years it has already been claimed is unknown" : "") +
+      (d.kiddieTax ? ", and the kiddie tax, which is flagged below" : "") + ".",
     "Your filing software computes the real figure. Treat the number above as a sanity check on what the software tells you, not as a substitute for it."
   ]);
+
+  if (d.kiddieTax) {
+    h += card("flag", "The kiddie tax may apply to your investment income", [
+      "Your unearned income of " + money(d.unearned) + " is above " + money(TAX.kiddieTaxThreshold) + ". For a dependent student, the part above that line is taxed at a parent's rate on <span class='formref'>Form 8615</span>, not yours.",
+      "That needs your parents' taxable income, which this walkthrough does not ask for, so the estimate above uses your own rate and may understate what you owe. Your filing software will ask for their figures from their return."
+    ]);
+  }
 
   if (d.seNet >= TAX.selfEmploymentTrigger) {
     h += card("flag", "Gig income needs two extra schedules", [
@@ -1546,6 +1600,9 @@ function buildPlan() {
           ? "Up to " + money(TAX.aotcRefundable) + " of it is refundable, meaning it can produce a refund even if you owe no tax."
           : "Because you are under " + TAX.studentAgeLimit + " and have a living parent, the refundable portion is disallowed unless you provided more than half your own support from earned income. The credit will offset tax you owe but will not generate a refund on its own.")
         : "The Lifetime Learning Credit is entirely nonrefundable. It reduces tax you owe and stops at zero, so with little or no tax liability it may be worth nothing this year.",
+      d.creditTotal > 0
+        ? "Based on " + money(d.creditExpenses) + " of expenses left after tax-free aid, it is worth about <strong>" + money(d.creditTotal) + "</strong> to you this year, already counted in the estimate above."
+        : "",
       d.loanDeduction > 0
         ? "You can also deduct " + money(d.loanDeduction) + " of student loan interest without itemizing. That is already reflected in the estimate above."
         : "Student loan interest is deductible up to " + money(TAX.studentLoanInterestCap) + " once you start paying it, phasing out between " + money(TAX.studentLoanPhaseoutStart) + " and " + money(TAX.studentLoanPhaseoutEnd) + " of income."

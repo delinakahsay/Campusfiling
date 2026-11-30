@@ -3,7 +3,9 @@
 A guided tax walkthrough for college students and recent graduates.
 ISTM capstone, GW School of Business.
 
-Twelve static pages, no build step, no framework, no dependencies.
+Fifteen static pages, no build step, no framework, no front-end dependencies.
+Serverless functions under `api/` handle accounts (Supabase) and the
+optional AI reader (Anthropic).
 
 ## Running it in VS Code
 
@@ -11,9 +13,10 @@ Twelve static pages, no build step, no framework, no dependencies.
 2. Install the **Live Server** extension by Ritwick Dey if you do not have it.
 3. Right click `index.html` and choose **Open with Live Server**.
 
-You can also double click `index.html` to open it in a browser directly.
-Live Server is better because the drag and drop upload in the walkthrough
-behaves more predictably over http than over the file protocol.
+The guides, FAQ, deadlines, glossary and privacy pages work this way. The
+walkthrough and the estimator need a signed-in account, which needs the
+`api/` functions, so for those run `vercel dev` with the environment
+variables in DEPLOYMENT.md, or use the deployed site.
 
 ## Structure
 
@@ -25,7 +28,9 @@ campus-filing/
   estimate.html         Four question refund estimator
   deadlines.html        Season timeline
   privacy.html          What is collected and what is not
-  account.html          Optional sign in and saved plans
+  account.html          Sign in, profile and saved plans
+  plan.html             A saved plan, opened read-only
+  dashboard.html        Staff view: usage, student seats, tax figures
   about.html            Problem statement, methodology, data sources
   guides/
     index.html          Guide hub
@@ -49,6 +54,13 @@ campus-filing/
     js/assisted.js      The opt-in AI reader and the rule for believing it
     js/guide.js         The step-by-step filing guide, the point of the project
     js/wizard.js        Walkthrough logic
+    js/assistant.js     "Ask about this step", scoped to the current section
+    js/session.js       Who is signed in, and the navigation for their role
+    js/require-account.js  Sends signed-out visitors to sign in
+    js/account.js       Account page
+    js/plan.js          Saved plan view
+    js/dashboard.js     Staff dashboard
+    js/content.js       Applies edits saved by the tax content manager
     fonts/              Public Sans and Newsreader, latin subsets
     vendor/pdfjs/       pdf.js 3.11.174, Apache 2.0
   api/
@@ -58,20 +70,26 @@ campus-filing/
     _supabase.js        Supabase calls, session cookies, error wording
     auth.js             Sign up, sign in, sign out, reset, delete account
     plans.js            Saved plans, one per tax year, under Row Level Security
+    ask.js              Answers questions about the current walkthrough step
+    content.js          Saved page text and figure edits
+    institution.js      Seats and subscription for a university administrator
+    usage.js            Aggregate usage counts for staff, never row contents
   supabase/schema.sql   Tables, policies and functions, applied in the SQL editor
+  supabase/roles.sql    Institutions and staff roles
   vercel.json           Security headers and the content security policy
   tests.js              Tax calculation
   tests-extract.js      Document reading, no browser needed
   tests-assisted.js     Reconciling the two readers
   tests-flow.js         Upload, assist, apply, with the API stubbed
   tests-ui.js           Walkthrough interactions against a stub DOM
+  tests-accounts.js     Accounts and saved plans, Supabase stubbed
   tests-browser.js      Real browser, real pdf.js, contrast, offsite requests
 ```
 
 ## Tests
 
 ```
-node tests.js           20 checks, tax math
+node tests.js           34 checks, tax math, credits, capital gain rates
 node tests-extract.js   19 checks, document reading
 node tests-assisted.js  21 checks, reconciling the two readers
 node tests-ui.js        13 checks, walkthrough interactions
@@ -181,35 +199,23 @@ Deliberately absent:
   date of birth, or address. This is a design decision, not an oversight.
   Keep it that way, and if a reviewer asks, point at `privacy.html`.
 
-## Phase two: accounts and saved returns
+## Accounts, roles and institutions
 
-Not built yet, deliberately. The plan:
+Built in November. Supabase holds accounts, saved plans (one per tax year)
+and institutions, reached only through `/api/*` so the content security
+policy stays self-only. Row Level Security decides whose rows any request
+can touch. Three roles:
 
-**Hosting.** Neon and Supabase both offer a free Postgres tier that
-provisions in about ten minutes and is more than enough for a capstone.
-Railway and Render are equivalent with tighter free limits. For a purely
-local demo, SQLite in a file needs no host at all.
+- **Student**: the walkthrough, the estimator and their own saved plans.
+- **University administrator**: usage counts for their institution, and
+  student seats they can release or restore. Never anyone's answers.
+- **Tax content manager**: edits the tax figures and page text where
+  students read them.
 
-**The rule that matters.** Do not put real student tax data in a class
-project database. Build the schema, build the auth, seed it with generated
-sample profiles, and say so on the privacy page. A panel will respect a
-deliberate boundary more than a working login holding real income figures.
-
-**Draft schema**
-
-```
-users            id, email, password_hash, created_at
-profiles         user_id, home_state, school_state, grad_year, filing_status
-tax_years        id, user_id, year, dependency_status, standard_deduction,
-                 total_income, filed_on, software_used
-documents        id, tax_year_id, form_type, storage_key, uploaded_at
-answers          id, tax_year_id, question_key, value
-```
-
-`answers` as a key value table rather than fifty columns is what makes year
-over year comparison and mid-season resumption straightforward.
-
-**Pages to add:** `app/login.html`, `app/dashboard.html`, `app/year.html`.
+The walkthrough and estimator require an account because the licence is
+priced per enrolled student; the reference pages stay open to everyone.
+No real student tax data belongs in a class project database, and the
+privacy page says what an account stores.
 
 ## Known gaps to discuss
 
@@ -218,20 +224,25 @@ over year comparison and mid-season resumption straightforward.
    years, state forms renumber constantly, and instructing someone what to
    type on a specific line moves toward unlicensed tax preparation. If the
    team wants it, scope it to one state and one year and label it on screen.
-2. **The refund estimate ignores credits.** Education credits appear in the
-   plan text and in the action list but do not net into the number in the
-   summary rail. The card above the estimate says so explicitly.
-3. **Investment income is taxed as ordinary income.** Qualified dividends
-   and long term capital gains have their own rate schedule, which is not
-   modelled, so the estimate overstates tax for anyone with gains.
-4. **The kiddie tax is not modelled.** A dependent with large unearned
-   income is taxed at a parent's rate on the excess via Form 8615. The
-   walkthrough does not ask for parent income, so it cannot compute this.
-5. **Part year state allocation and local taxes.** Moving mid year is
+2. **The kiddie tax is flagged, not computed.** A dependent with unearned
+   income above the Form 8615 threshold gets a card saying it applies.
+   Computing it needs a parent's taxable income, which the walkthrough
+   deliberately does not ask for.
+3. **Part year state allocation and local taxes.** Moving mid year is
    flagged but not apportioned, and city taxes such as New York City and
-   Philadelphia are not covered.
-6. **No plan permalink.** The plan lives in page memory. Answers can be
-   saved to a file and resumed from it; a shareable link needs accounts.
+   Philadelphia are not covered. State tax is not estimated at all.
+4. **Education credit edge cases.** The estimate counts the American
+   Opportunity or Lifetime Learning Credit for a student filing
+   independently, net of tax-free aid, with the phase-out and the
+   refundable share. It does not test the earned-income-versus-support
+   rule for under 24s (the refundable part is left out for them, which is
+   conservative), and it does not model choosing to treat scholarship as
+   taxable to free up expenses for the credit.
+
+Closed in November: education credits now net into the refund estimate,
+and qualified dividends and long-term gains are taxed at the 0, 15 and 20
+percent rates. Saved plans live in the account, so the plan no longer
+exists only in page memory.
 
 ## Data sources for the analysis component
 

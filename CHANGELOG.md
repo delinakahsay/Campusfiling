@@ -3,7 +3,7 @@
 Four suites now. Run all of them from the project root:
 
 ```
-node tests.js           20 checks, tax math
+node tests.js           34 checks, tax math, credits, capital gain rates
 node tests-extract.js   19 checks, document reading
 node tests-assisted.js  21 checks, reconciling the two readers
 node tests-ui.js        13 checks, walkthrough interactions against a stub DOM
@@ -13,6 +13,35 @@ node tests-browser.js   69 checks, a real browser (npm install playwright)
 ```
 
 None of this constitutes a complete tax-accuracy audit.
+
+## November: the estimate counts credits and investment rates
+
+Two of the known gaps are closed, using answers the walkthrough already
+collected plus two new fields.
+
+Education credits now net into the refund figure for a student filing
+independently: the American Opportunity Credit (100% of the first $2,000,
+25% of the next $2,000, 40% refundable) or, when that is used up or the
+student was below half time, the Lifetime Learning Credit (20% of up to
+$10,000 of tuition, nonrefundable). Expenses are counted after tax-free
+scholarship and stipend money, and both phase out between $80,000 and
+$90,000. A dependent's credit stays off the student's number, because it
+belongs on the parents' return, and an unknown count of prior AOTC years
+is not guessed at. The refundable part is left out for students under 24,
+which matches the wording already on the plan and is the conservative
+reading of Form 8863.
+
+Qualified dividends (1099-DIV box 1b) and long-term gains now have their
+own fields and are taxed at 0, 15 and 20 percent, stacked on top of
+ordinary income as the IRS worksheet does. The 2026 breakpoints are
+$49,450 and $545,500 for a single filer.
+
+The kiddie tax is flagged on the plan for a dependent student over the
+Form 8615 threshold. It cannot be computed without a parent's income.
+
+The walkthrough's privacy line now says what the privacy page says: files
+are read in the browser and never stored, and only the AI reader, when a
+student asks for it, sends a document's text or a picture of the page.
 
 ## November: the tools require an account
 

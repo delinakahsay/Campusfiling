@@ -1,7 +1,7 @@
 global.document = { addEventListener(){}, querySelectorAll(){ return []; } };
 const fs = require('fs');
 const src = fs.readFileSync('assets/js/tax-constants.js','utf8');
-const mod = new Function('document', src + '; return {TAX,TAX_YEARS,NO_INCOME_TAX,NONRESIDENT_WAGE_EXEMPT,RECIPROCITY,STATES,money,dependentStandardDeduction,federalIncomeTax,selfEmploymentTax,halfSelfEmploymentDeduction,studentLoanDeduction};')(global.document);
+const mod = new Function('document', src + '; return {TAX,TAX_YEARS,NO_INCOME_TAX,NONRESIDENT_WAGE_EXEMPT,RECIPROCITY,STATES,money,dependentStandardDeduction,federalIncomeTax,selfEmploymentTax,halfSelfEmploymentDeduction,studentLoanDeduction,taxWithPreferentialIncome,educationCredit};')(global.document);
 Object.assign(global, mod);
 
 let pass = 0, fail = 0;
@@ -72,6 +72,26 @@ check("directFileAvailable false", TAX.directFileAvailable === false ? 1 : 0, 1)
 
 console.log("\n--- Capital loss cap ---");
 check("loss capped at 3000", Math.max(-TAX.capitalLossLimit, -12000), -3000);
+
+console.log("\n--- Education credits net into the estimate ---");
+let ec = educationCredit("aotc", 4000, 30000, true, TAX);
+check("AOTC on $4,000 of expenses is the $2,500 maximum", ec.credit, 2500);
+check("40% of it, $1,000, is refundable", ec.refundable, 1000);
+ec = educationCredit("aotc", 3000, 30000, true, TAX);
+check("AOTC on $3,000 is $2,000 plus 25% of $1,000", ec.credit, 2250);
+check("refundable share of that is $900", ec.refundable, 900);
+check("no refundable part when the age rule disallows it", educationCredit("aotc", 4000, 30000, false, TAX).refundable, 0);
+check("AOTC halves at $85,000 MAGI", educationCredit("aotc", 4000, 85000, true, TAX).credit, 1250);
+check("AOTC is gone at $90,000 MAGI", educationCredit("aotc", 4000, 90000, true, TAX).credit, 0);
+check("LLC is 20% of $5,000", educationCredit("llc", 5000, 30000, true, TAX).credit, 1000);
+check("LLC caps at $2,000", educationCredit("llc", 12000, 30000, true, TAX).credit, 2000);
+check("LLC is never refundable", educationCredit("llc", 12000, 30000, true, TAX).refundable, 0);
+
+console.log("\n--- Qualified dividends and long-term gains get their own rates ---");
+check("no preferential income is plain bracket tax", taxWithPreferentialIncome(30000, 0, TAX), federalIncomeTax(30000, TAX), 0.01);
+check("$5,000 of gains inside the 0% band adds no tax", taxWithPreferentialIncome(30000, 5000, TAX), federalIncomeTax(25000, TAX), 0.01);
+check("$20,000 straddling the 0% line: 9,450 at 0%, 10,550 at 15%", taxWithPreferentialIncome(60000, 20000, TAX), 4552 + 10550 * 0.15, 0.5);
+check("preferential amount cannot exceed taxable income", taxWithPreferentialIncome(3000, 8000, TAX), 0, 0.01);
 
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

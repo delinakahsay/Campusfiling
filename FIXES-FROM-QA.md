@@ -39,8 +39,7 @@ otherwise. An on-screen caution says screen names shift slightly between years.
 
 ## Still open
 
-1. Qualified dividends and long-term gains taxed as ordinary income.
-2. Kiddie tax on large unearned income not modelled.
-3. Education credits described but not netted into the refund figure.
-4. Part-year state allocation and local taxes such as NYC and Philadelphia.
-5. `about.html` still lists data sources with no findings attached.
+1. Kiddie tax on large unearned income is flagged on the plan, not computed, because it needs a parent's income.
+2. Part-year state allocation and local taxes such as NYC and Philadelphia.
+
+Closed in November: qualified dividends and long-term gains now get their own rates, education credits net into the refund figure, and the about page carries findings with its data sources.
