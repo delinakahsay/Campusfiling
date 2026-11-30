@@ -228,9 +228,14 @@ privacy page says what an account stores.
    income above the Form 8615 threshold gets a card saying it applies.
    Computing it needs a parent's taxable income, which the walkthrough
    deliberately does not ask for.
-3. **Part year state allocation and local taxes.** Moving mid year is
-   flagged but not apportioned, and city taxes such as New York City and
-   Philadelphia are not covered. State tax is not estimated at all.
+3. **State and local tax is guided, not estimated.** A mid-year move asks
+   where from and in which month, names both part-year returns, and gives
+   a month-based split of income to check against pay stubs. Local taxes
+   (New York City, Yonkers, Philadelphia, Pennsylvania EIT, Ohio, Michigan
+   cities, Kansas City, St. Louis, Kentucky, Maryland counties) get a card
+   saying what applies and where it is filed. No state or local dollar
+   figure is computed: fifty rule sets that change yearly are a bigger
+   accuracy risk than a clear list of what to file.
 4. **Education credit edge cases.** The estimate counts the American
    Opportunity or Lifetime Learning Credit for a student filing
    independently, net of tax-free aid, with the phase-out and the
@@ -240,8 +245,9 @@ privacy page says what an account stores.
    taxable to free up expenses for the credit.
 
 Closed in November: education credits now net into the refund estimate,
-and qualified dividends and long-term gains are taxed at the 0, 15 and 20
-percent rates. Saved plans live in the account, so the plan no longer
+qualified dividends and long-term gains are taxed at the 0, 15 and 20
+percent rates, and moves between states and local income taxes are
+covered on the plan. Saved plans live in the account, so the plan no longer
 exists only in page memory.
 
 ## Data sources for the analysis component

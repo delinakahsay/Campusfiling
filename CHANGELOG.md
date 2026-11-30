@@ -14,6 +14,22 @@ node tests-browser.js   69 checks, a real browser (npm install playwright)
 
 None of this constitutes a complete tax-accuracy audit.
 
+## November: moving states and local taxes
+
+A student who ticks "I moved to a different state" is now asked where
+from and in which month. The plan names both part-year resident returns
+(or just one, when either state has no income tax), and gives a rough
+split of income by months lived in each, labelled as a starting point to
+replace with pay stub figures.
+
+Section 8 also asks about local income tax: New York City, Yonkers,
+Philadelphia, the rest of Pennsylvania, Ohio, Michigan cities, Kansas
+City and St. Louis, Kentucky, or elsewhere. Maryland county tax is added
+automatically for Maryland residents. Each gets a card saying what the
+tax is, roughly how large, and whether it is calculated on the state
+return or needs a separate local one. Rates are described rather than
+computed, because they change yearly and vary by neighbourhood.
+
 ## November: the estimate counts credits and investment rates
 
 Two of the known gaps are closed, using answers the walkthrough already

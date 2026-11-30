@@ -49,7 +49,7 @@ function init() {
     $("steps").appendChild(li);
   });
 
-  ["homestate", "schoolstate"].forEach(function (id) {
+  ["homestate", "schoolstate", "movedfrom"].forEach(function (id) {
     const sel = $(id);
     sel.innerHTML = "";
     const blank = document.createElement("option");
@@ -234,11 +234,19 @@ function collect() {
   A.schoolstate = $("schoolstate").value;
   A.workedschool = $("workedschool").value;
   A.workedother = $("workedother").value;
+  A.movedfrom = $("movedfrom").value;
+  A.movedmonth = $("movedmonth").value === "" ? null : parseInt($("movedmonth").value, 10);
+  A.localtax = $("localtax").value;
   /* Where to file is chosen at the end of the plan now, by clicking a
      recommendation, not by a radio earlier in the walkthrough. collect()
      runs on every keystroke, so it must not clear that choice. */
   const softwareRadio = radio("software");
   if (softwareRadio) A.software = softwareRadio;
+}
+
+function moved() {
+  const box = document.querySelector('input[name="extra"][value="moved"]');
+  return !!(box && box.checked);
 }
 
 /* ---------- dependency ---------- */
@@ -401,6 +409,17 @@ function stateReturns() {
   if (!home) return out;
   if (NO_INCOME_TAX.indexOf(home) === -1) out.resident = home;
 
+  /* A move during the year makes both states part-year: the old one for
+     the months before the move, the new one after. A state with no
+     income tax needs no return for its part of the year. */
+  const from = A.movedfrom;
+  if (A.extra.indexOf("moved") > -1 && from && from !== home) {
+    out.movedFrom = from;
+    out.movedMonth = A.movedmonth;
+    if (out.resident) out.partYear = true;
+    if (NO_INCOME_TAX.indexOf(from) === -1) out.partYearFrom = from;
+  }
+
   if (school && worked === "yes" && school !== home) {
     if (NO_INCOME_TAX.indexOf(school) > -1) {
       out.notes.push(school + " does not tax wage income, so there is nothing to file there.");
@@ -420,16 +439,45 @@ function stateReturns() {
 }
 
 function stateCount(s) {
-  return (s.resident ? 1 : 0) + s.nonresident.length + s.refundOnly.length + (s.thirdState ? 1 : 0);
+  return (s.resident ? 1 : 0) + (s.partYearFrom ? 1 : 0) + s.nonresident.length + s.refundOnly.length + (s.thirdState ? 1 : 0);
 }
 
 function stateSummary(s) {
   const parts = [];
-  if (s.resident) parts.push(s.resident + " resident");
+  if (s.resident) parts.push(s.resident + (s.partYear ? " part-year resident" : " resident"));
+  if (s.partYearFrom) parts.push(s.partYearFrom + " part-year resident");
   s.nonresident.forEach(function (x) { parts.push(x + " nonresident"); });
   s.refundOnly.forEach(function (x) { parts.push(x + " refund claim"); });
   if (s.thirdState) parts.push("a third state");
   return parts;
+}
+
+/* ---------- local taxes ----------
+
+   Rates are described rather than calculated: they change every year or
+   two, differ by neighbourhood in Ohio and Pennsylvania, and in New York
+   City and Maryland they are worked out on the state return anyway. What
+   a student needs is to know the tax exists and where it is filed. */
+const LOCAL_TAX = {
+  nyc: "New York City taxes its residents' income at roughly 3.1 to 3.9 percent. It is not a separate return: it is calculated on your New York State resident return (Form IT-201, or IT-203 if you were part-year). Working in the city without living there creates no city tax.",
+  yonkers: "Yonkers adds a resident surcharge to your New York State tax, or a small earnings tax if you only worked there. Both are calculated on your New York return rather than filed separately.",
+  phl: "Philadelphia's wage tax is about 3.7 percent for residents and about 3.4 percent for nonresidents who work in the city. It is normally withheld and shows in the local boxes (18 to 20) of your W-2. If it was not withheld, for a remote job or gig work, you file and pay it to the Philadelphia Department of Revenue yourself, and gig profit also owes the Net Profits Tax.",
+  pa: "Most Pennsylvania municipalities and school districts charge an earned income tax, usually 1 percent or a little more. It is filed on a separate annual local return with your area's tax collector, and many places require that return even when your employer withheld the tax.",
+  oh: "Many Ohio cities tax income, typically 1 to 2.5 percent, and some school districts add their own. City returns are filed separately, often through RITA or CCA, and many cities expect one even when tax was withheld. School district income tax goes on Ohio Form SD 100.",
+  mi: "Detroit taxes residents at 2.4 percent and nonresidents who work there at 1.2 percent. About two dozen other Michigan cities charge roughly 1 percent for residents and half that for nonresidents. Each city has its own return.",
+  mo: "Kansas City and St. Louis each charge a 1 percent earnings tax on residents and on nonresidents who work in the city. Employers usually withhold it. If yours did not, or you had gig income, you file the city's earnings tax return.",
+  ky: "Many Kentucky cities and counties charge an occupational license tax on wages, usually withheld by the employer. Gig income may need its own local return.",
+  other: "Look at boxes 18 to 20 of your W-2, which name the locality and show what was withheld. That locality's revenue office will say whether an annual return is due."
+};
+
+function localTaxNotes(s) {
+  const out = [];
+  if (A.localtax && LOCAL_TAX[A.localtax]) out.push(LOCAL_TAX[A.localtax]);
+  if (A.homestate === "MD" || s.movedFrom === "MD") {
+    out.push("Maryland adds a county income tax of roughly 2.25 to 3.3 percent depending on the county you live in, with Baltimore City counted as a county. It is calculated on your Maryland return rather than filed separately, and it is why a Maryland return can come to more than the state rate alone suggests.");
+  }
+  if (out.length) out.push("Local tax is not included in the refund estimate above, and your filing software will usually not prepare a separate city or school district return.");
+  return out;
 }
 
 /* ---------- live summary ---------- */
@@ -465,6 +513,12 @@ function refreshSummary() {
 /* ---------- inline reactions ---------- */
 
 function wireReactions() {
+  const movedBox = document.querySelector('input[name="extra"][value="moved"]');
+  if (movedBox) {
+    const syncMoved = function () { $("moved-fields").hidden = !movedBox.checked; };
+    movedBox.addEventListener("change", syncMoved);
+    syncMoved();
+  }
   document.querySelectorAll('input[name="status"]').forEach(function (el) {
     el.addEventListener("change", function () {
       const s = radio("status");
@@ -1268,6 +1322,11 @@ function validate(step) {
     if (!$("schoolstate").value) return fail(7, "Choose your school's state.");
     if (!$("workedschool").value) return fail(7, "Answer whether you worked in your school's state.");
     if (!$("workedother").value) return fail(7, "Answer the third state question.");
+    if (moved()) {
+      if (!$("movedfrom").value) return fail(7, "Choose the state you moved from.");
+      if (!$("movedmonth").value) return fail(7, "Choose the month you moved.");
+    }
+    if (!$("localtax").value) return fail(7, "Answer the local tax question.");
   }
   return true;
 }
@@ -1659,11 +1718,36 @@ function buildPlan() {
   if (s.thirdState) {
     stateBody.push("You also worked in a third state. Check whether it taxes nonresident wages and whether it has a reciprocity agreement with " + (s.resident || "your home state") + " before assuming a return is owed there.");
   }
-  if (A.extra.indexOf("moved") > -1) {
+  if (s.movedFrom) {
+    const m = s.movedMonth;
+    const before = m ? m - 1 : null;
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const moveText = "You moved from " + s.movedFrom + " to " + A.homestate + (m ? " in " + MONTHS[m - 1] : "") + ".";
+    const returnsText = (s.partYearFrom && s.resident)
+      ? " That means two part-year resident returns: " + s.movedFrom + " for the months before the move and " + A.homestate + " for the rest. Each taxes only the income you received while you lived there, plus anything earned from work inside its borders."
+      : (s.partYearFrom
+        ? " " + A.homestate + " has no income tax, so the only return is a " + s.movedFrom + " part-year resident return covering the months before the move."
+        : (s.resident
+          ? " " + s.movedFrom + " has no income tax, so the only return is a " + A.homestate + " part-year resident return covering the months after the move."
+          : " Neither state taxes wage income, so the move creates no state return."));
+    stateBody.push(moveText + returnsText);
+    if (before !== null && (s.partYearFrom || s.resident) && d.total > 0) {
+      /* A month-based split is only a starting point, so it is labelled
+         as one. Mid-month moves are counted from the start of the month. */
+      const share = before / 12;
+      const a = d.total * share, b = d.total - a;
+      stateBody.push("As a rough split, assuming income came in evenly across the year: about <strong>" + money(a) + "</strong> belongs to " + s.movedFrom +
+        " (" + before + " month" + (before === 1 ? "" : "s") + ") and about <strong>" + money(b) + "</strong> to " + A.homestate +
+        " (" + (12 - before) + " month" + (12 - before === 1 ? "" : "s") + "). Replace this with the real figures from your pay stubs: wages belong to the state you lived in on the day you were paid, and a summer job usually makes the split lopsided.");
+    }
+  } else if (A.extra.indexOf("moved") > -1) {
     stateBody.push("You moved during the year, so at least one of these is a part-year return rather than a full year one. Each state wants the income you earned while you were a resident there.");
   }
   stateBody.push("Attending school in another state does not change your domicile. Your license, voter registration, and permanent address determine it.");
   h += card("info", "State returns", stateBody);
+
+  const local = localTaxNotes(s);
+  if (local.length) h += card("flag", "Local income tax", local);
 
   const flags = [];
   if (A.marketplace === "yes") flags.push("You need <span class='formref'>Form 1095-A</span> before you file, and <span class='formref'>Form 8962</span> to reconcile the subsidy. Filing without it is the most common cause of a held refund.");
