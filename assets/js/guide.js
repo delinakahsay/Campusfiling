@@ -37,7 +37,12 @@ function buildSituation() {
   if (A.retire === "yes") flags.push("Contributed to a retirement account, but is disqualified from the Saver's Credit as a full-time student or dependent.");
   if (A.gains < 0) flags.push("Has an investment loss, so needs Schedule D and Form 8949.");
   if (A.extra.indexOf("dependent_own") > -1) flags.push("Has a dependent of their own, which opens the Child Tax Credit and possibly the Earned Income Credit.");
-  if (A.extra.indexOf("moved") > -1) flags.push("Moved during the year, so at least one state return is part-year.");
+  if (A.extra.indexOf("moved") > -1) flags.push(states.movedFrom
+    ? "Moved from " + states.movedFrom + " to " + A.homestate + " during the year, so the state returns are part-year resident returns."
+    : "Moved during the year, so at least one state return is part-year.");
+  if (A.localtax && A.localtax !== "none") flags.push("Local income tax applies: " + localTaxLabel() + ". It may need its own local return.");
+  if (A.homestate === "MD") flags.push("Maryland resident, so county income tax is calculated on the Maryland return.");
+  if (d.preferential > 0) flags.push("Has " + money(d.preferential) + " of qualified dividends and long-term gains, taxed at the lower capital gain rates.");
   if (A.extra.indexOf("prior") > -1) flags.push("Has unfiled prior years, which need that year's forms and that year's software.");
   if (A.confirmed === "no") flags.push("Has not confirmed the dependency question with their parents yet.");
   if (d.taxableScholarship > 0) flags.push("Part of their aid is taxable and goes on Schedule 1 line 8r, not on the wages line.");
@@ -215,4 +220,10 @@ function offerGuide(softwareKey, softwareName) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { buildSituation, renderGuide };
+}
+
+function localTaxLabel() {
+  const sel = typeof document !== "undefined" && document.getElementById ? document.getElementById("localtax") : null;
+  const opt = sel && sel.selectedOptions && sel.selectedOptions[0];
+  return opt ? opt.textContent : A.localtax;
 }

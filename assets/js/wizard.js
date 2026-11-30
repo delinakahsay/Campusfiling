@@ -49,7 +49,7 @@ function init() {
     $("steps").appendChild(li);
   });
 
-  ["homestate", "schoolstate"].forEach(function (id) {
+  ["homestate", "schoolstate", "movedfrom"].forEach(function (id) {
     const sel = $(id);
     sel.innerHTML = "";
     const blank = document.createElement("option");
@@ -208,7 +208,7 @@ function numSigned(id) {
 }
 
 const MONEY_FIELDS = ["w2wage", "w2fed", "w2state", "tips", "stipend",
-  "segross", "seexp", "interest", "dividends", "unemp", "tuition",
+  "segross", "seexp", "interest", "dividends", "qualdiv", "ltgains", "unemp", "tuition",
   "scholarship", "books", "roomboard", "loanint"];
 
 function collect() {
@@ -234,11 +234,19 @@ function collect() {
   A.schoolstate = $("schoolstate").value;
   A.workedschool = $("workedschool").value;
   A.workedother = $("workedother").value;
+  A.movedfrom = $("movedfrom").value;
+  A.movedmonth = $("movedmonth").value === "" ? null : parseInt($("movedmonth").value, 10);
+  A.localtax = $("localtax").value;
   /* Where to file is chosen at the end of the plan now, by clicking a
      recommendation, not by a radio earlier in the walkthrough. collect()
      runs on every keystroke, so it must not clear that choice. */
   const softwareRadio = radio("software");
   if (softwareRadio) A.software = softwareRadio;
+}
+
+function moved() {
+  const box = document.querySelector('input[name="extra"][value="moved"]');
+  return !!(box && box.checked);
 }
 
 /* ---------- dependency ---------- */
@@ -341,16 +349,51 @@ function derive() {
   if (A.marketplace === "yes") reasons.push("marketplace insurance requiring Form 8962");
 
   const taxable = Math.max(0, agi - sd);
-  const incomeTax = federalIncomeTax(taxable, TAX);
+
+  /* Qualified dividends and net long-term gain get the 0/15/20% rates.
+     Neither can exceed the total it is part of, and a net loss for the
+     year leaves no long-term gain to favour. */
+  const qualDiv = Math.min(A.qualdiv || 0, A.dividends || 0);
+  const netLongGain = Math.min(A.ltgains || 0, Math.max(0, A.gains || 0));
+  const preferential = qualDiv + netLongGain;
+  const incomeTax = taxWithPreferentialIncome(taxable, preferential, TAX);
+  const ordinaryRateTax = federalIncomeTax(taxable, TAX);
   const seTax = selfEmploymentTax(seNet, TAX);
-  const totalTax = incomeTax + seTax;
-  const refund = (A.w2fed || 0) - totalTax;
+
+  /* Education credit on the student's own return. A dependent's credit
+     belongs on the parents' return, so it is not netted here, and an
+     unknown count of prior AOTC years is not guessed at. Expenses are
+     what remains after tax-free scholarship and stipend money. */
+  const taxFreeAid = ((A.scholarship || 0) - scholarshipExcess) + ((A.stipend || 0) - taxableStipend);
+  const aotcYears = A.aotc === "unknown" || !A.aotc ? null : parseInt(A.aotc, 10);
+  let creditKind = null;
+  if (dep.status === "independent" && qualifiedEd > 0) {
+    if (A.halftime === "yes" && aotcYears !== null && aotcYears < TAX.aotcLifetimeYears) creditKind = "aotc";
+    else if (A.halftime === "no" || (aotcYears !== null && aotcYears >= TAX.aotcLifetimeYears)) creditKind = "llc";
+  }
+  /* LLC expenses are tuition and fees only; AOTC also counts books. */
+  const creditExpenses = Math.max(0, (creditKind === "llc" ? (A.tuition || 0) : qualifiedEd) - taxFreeAid);
+  const refundAllowed = !(A.age !== null && A.age < TAX.studentAgeLimit);
+  const ed = educationCredit(creditKind, creditExpenses, agi, refundAllowed, TAX);
+  const creditUsed = Math.min(ed.nonrefundable, incomeTax);
+  const creditTotal = creditUsed + ed.refundable;
+
+  const totalTax = incomeTax - creditUsed + seTax;
+  const refund = (A.w2fed || 0) - totalTax + ed.refundable;
+
+  /* Form 8615 applies to a dependent student under 24 whose unearned
+     income passes the threshold. It needs a parent's tax rate, which this
+     tool does not ask for, so it is flagged rather than computed. */
+  const kiddieTax = treatAsDependent && unearned > TAX.kiddieTaxThreshold &&
+    A.age !== null && (A.age < TAX.qualifyingChildAge || (A.age < TAX.studentAgeLimit && A.fulltime === "yes"));
 
   return {
     seNet, taxableScholarship, taxableStipend, scholarshipExcess, qualifiedEd, earned, unearned, netGains, total,
     dep, treatAsDependent, sd, halfSe, loanDeduction, agi,
     reasons, mustFile: reasons.length > 0,
     taxable, incomeTax, seTax, totalTax, refund,
+    preferential, preferentialSaving: ordinaryRateTax - incomeTax,
+    creditKind, creditExpenses, creditTotal, creditRefundable: ed.refundable, kiddieTax,
     states: stateReturns()
   };
 }
@@ -365,6 +408,17 @@ function stateReturns() {
 
   if (!home) return out;
   if (NO_INCOME_TAX.indexOf(home) === -1) out.resident = home;
+
+  /* A move during the year makes both states part-year: the old one for
+     the months before the move, the new one after. A state with no
+     income tax needs no return for its part of the year. */
+  const from = A.movedfrom;
+  if (A.extra.indexOf("moved") > -1 && from && from !== home) {
+    out.movedFrom = from;
+    out.movedMonth = A.movedmonth;
+    if (out.resident) out.partYear = true;
+    if (NO_INCOME_TAX.indexOf(from) === -1) out.partYearFrom = from;
+  }
 
   if (school && worked === "yes" && school !== home) {
     if (NO_INCOME_TAX.indexOf(school) > -1) {
@@ -385,16 +439,45 @@ function stateReturns() {
 }
 
 function stateCount(s) {
-  return (s.resident ? 1 : 0) + s.nonresident.length + s.refundOnly.length + (s.thirdState ? 1 : 0);
+  return (s.resident ? 1 : 0) + (s.partYearFrom ? 1 : 0) + s.nonresident.length + s.refundOnly.length + (s.thirdState ? 1 : 0);
 }
 
 function stateSummary(s) {
   const parts = [];
-  if (s.resident) parts.push(s.resident + " resident");
+  if (s.resident) parts.push(s.resident + (s.partYear ? " part-year resident" : " resident"));
+  if (s.partYearFrom) parts.push(s.partYearFrom + " part-year resident");
   s.nonresident.forEach(function (x) { parts.push(x + " nonresident"); });
   s.refundOnly.forEach(function (x) { parts.push(x + " refund claim"); });
   if (s.thirdState) parts.push("a third state");
   return parts;
+}
+
+/* ---------- local taxes ----------
+
+   Rates are described rather than calculated: they change every year or
+   two, differ by neighbourhood in Ohio and Pennsylvania, and in New York
+   City and Maryland they are worked out on the state return anyway. What
+   a student needs is to know the tax exists and where it is filed. */
+const LOCAL_TAX = {
+  nyc: "New York City taxes its residents' income at roughly 3.1 to 3.9 percent. It is not a separate return: it is calculated on your New York State resident return (Form IT-201, or IT-203 if you were part-year). Working in the city without living there creates no city tax.",
+  yonkers: "Yonkers adds a resident surcharge to your New York State tax, or a small earnings tax if you only worked there. Both are calculated on your New York return rather than filed separately.",
+  phl: "Philadelphia's wage tax is about 3.7 percent for residents and about 3.4 percent for nonresidents who work in the city. It is normally withheld and shows in the local boxes (18 to 20) of your W-2. If it was not withheld, for a remote job or gig work, you file and pay it to the Philadelphia Department of Revenue yourself, and gig profit also owes the Net Profits Tax.",
+  pa: "Most Pennsylvania municipalities and school districts charge an earned income tax, usually 1 percent or a little more. It is filed on a separate annual local return with your area's tax collector, and many places require that return even when your employer withheld the tax.",
+  oh: "Many Ohio cities tax income, typically 1 to 2.5 percent, and some school districts add their own. City returns are filed separately, often through RITA or CCA, and many cities expect one even when tax was withheld. School district income tax goes on Ohio Form SD 100.",
+  mi: "Detroit taxes residents at 2.4 percent and nonresidents who work there at 1.2 percent. About two dozen other Michigan cities charge roughly 1 percent for residents and half that for nonresidents. Each city has its own return.",
+  mo: "Kansas City and St. Louis each charge a 1 percent earnings tax on residents and on nonresidents who work in the city. Employers usually withhold it. If yours did not, or you had gig income, you file the city's earnings tax return.",
+  ky: "Many Kentucky cities and counties charge an occupational license tax on wages, usually withheld by the employer. Gig income may need its own local return.",
+  other: "Look at boxes 18 to 20 of your W-2, which name the locality and show what was withheld. That locality's revenue office will say whether an annual return is due."
+};
+
+function localTaxNotes(s) {
+  const out = [];
+  if (A.localtax && LOCAL_TAX[A.localtax]) out.push(LOCAL_TAX[A.localtax]);
+  if (A.homestate === "MD" || s.movedFrom === "MD") {
+    out.push("Maryland adds a county income tax of roughly 2.25 to 3.3 percent depending on the county you live in, with Baltimore City counted as a county. It is calculated on your Maryland return rather than filed separately, and it is why a Maryland return can come to more than the state rate alone suggests.");
+  }
+  if (out.length) out.push("Local tax is not included in the refund estimate above, and your filing software will usually not prepare a separate city or school district return.");
+  return out;
 }
 
 /* ---------- live summary ---------- */
@@ -418,13 +501,24 @@ function refreshSummary() {
   const parts = stateSummary(d.states);
   $("sum-ret").textContent = parts.length ? "Federal plus " + parts.join(", ") : "Federal only";
 
-  $("sum-refund").textContent = d.refund >= 0 ? money(d.refund) : money(Math.abs(d.refund)) + " owed";
-  $("sum-refund").style.color = d.refund >= 0 ? "var(--forest)" : "var(--rust)";
+  /* Before any income is entered a bold "$0" reads as a result. Say
+     that nothing has been calculated yet instead. */
+  const pending = d.total === 0 && d.refund === 0;
+  $("sum-refund").classList.toggle("is-pending", pending);
+  $("sum-refund").textContent = pending ? "Not calculated yet"
+    : d.refund >= 0 ? money(d.refund) : money(Math.abs(d.refund)) + " owed";
+  $("sum-refund").style.color = pending ? "" : d.refund >= 0 ? "var(--forest)" : "var(--rust)";
 }
 
 /* ---------- inline reactions ---------- */
 
 function wireReactions() {
+  const movedBox = document.querySelector('input[name="extra"][value="moved"]');
+  if (movedBox) {
+    const syncMoved = function () { $("moved-fields").hidden = !movedBox.checked; };
+    movedBox.addEventListener("change", syncMoved);
+    syncMoved();
+  }
   document.querySelectorAll('input[name="status"]').forEach(function (el) {
     el.addEventListener("change", function () {
       const s = radio("status");
@@ -1228,6 +1322,11 @@ function validate(step) {
     if (!$("schoolstate").value) return fail(7, "Choose your school's state.");
     if (!$("workedschool").value) return fail(7, "Answer whether you worked in your school's state.");
     if (!$("workedother").value) return fail(7, "Answer the third state question.");
+    if (moved()) {
+      if (!$("movedfrom").value) return fail(7, "Choose the state you moved from.");
+      if (!$("movedmonth").value) return fail(7, "Choose the month you moved.");
+    }
+    if (!$("localtax").value) return fail(7, "Answer the local tax question.");
   }
   return true;
 }
@@ -1236,7 +1335,8 @@ function validate(step) {
 
 function card(kind, title, paras) {
   return '<div class="result-card is-' + kind + '"><h3>' + title + '</h3>' +
-    paras.map(function (p) { return "<p>" + p + "</p>"; }).join("") + '</div>';
+    paras.filter(function (p) { return p && String(p).trim(); })
+      .map(function (p) { return "<p>" + p + "</p>"; }).join("") + '</div>';
 }
 
 /* ---------- the action list ----------
@@ -1483,7 +1583,8 @@ function buildPlan() {
     (A.w2fed > 0 && !d.mustFile)
       ? "Your employer withheld <strong>" + money(A.w2fed) + "</strong> in federal tax. Withheld tax is a prepayment, not a fee, and you get back whatever exceeds what you owe. Here that looks like the full amount. Filing takes about twenty minutes."
       : (d.refund >= 0
-        ? "Estimated refund of <strong>" + money(d.refund) + "</strong>, from " + money(A.w2fed) + " withheld against roughly " + money(d.totalTax) + " of tax."
+        ? "Estimated refund of <strong>" + money(d.refund) + "</strong>, from " + money(A.w2fed) + " withheld against roughly " + money(d.totalTax) + " of tax" +
+          (d.creditRefundable > 0 ? ", plus " + money(d.creditRefundable) + " of refundable education credit" : "") + "."
         : "You are estimated to <strong>owe " + money(Math.abs(d.refund)) + "</strong>. " +
           (d.seTax > 0 ? "Most of that is self-employment tax on gig income, which nobody withheld for you. " : "") +
           "If you cannot pay it all at once, file on time anyway and set up an IRS payment plan. The late filing penalty is far larger than the late payment penalty."),
@@ -1493,9 +1594,26 @@ function buildPlan() {
   h += card("info", "What this estimate does and does not include", [
     "Included: your standard deduction, federal brackets, self-employment tax, the deduction for half of self-employment tax" +
       (d.loanDeduction > 0 ? ", and " + money(d.loanDeduction) + " of student loan interest" : "") + ".",
-    "Not included: education credits, which are described below but not netted into the number. Qualified dividend and long term capital gain rates, which are treated here as ordinary income and so overstate tax for anyone with investment gains. State tax of any kind. The kiddie tax on large unearned income.",
+    (d.creditTotal > 0
+      ? "Also included: " + money(d.creditTotal) + " of the " + (d.creditKind === "aotc" ? "American Opportunity Credit" : "Lifetime Learning Credit") +
+        (d.creditRefundable > 0 ? ", " + money(d.creditRefundable) + " of it refundable" : "") + ". "
+      : (d.creditKind ? "Your education credit came to nothing this year, because there was no tax for it to reduce or your expenses were covered by tax-free aid. " : "")) +
+    (d.preferential > 0
+      ? "Qualified dividends and long-term gains are taxed at their lower rates" + (d.preferentialSaving > 0.5 ? ", which saves about " + money(d.preferentialSaving) : "") + ". "
+      : ""),
+    "Not included: state tax of any kind" +
+      (d.treatAsDependent ? ", and the education credit, which belongs on the return of whoever claims you" : "") +
+      (A.aotc === "unknown" && !d.treatAsDependent ? ", and the education credit, because the number of years it has already been claimed is unknown" : "") +
+      (d.kiddieTax ? ", and the kiddie tax, which is flagged below" : "") + ".",
     "Your filing software computes the real figure. Treat the number above as a sanity check on what the software tells you, not as a substitute for it."
   ]);
+
+  if (d.kiddieTax) {
+    h += card("flag", "The kiddie tax may apply to your investment income", [
+      "Your unearned income of " + money(d.unearned) + " is above " + money(TAX.kiddieTaxThreshold) + ". For a dependent student, the part above that line is taxed at a parent's rate on <span class='formref'>Form 8615</span>, not yours.",
+      "That needs your parents' taxable income, which this walkthrough does not ask for, so the estimate above uses your own rate and may understate what you owe. Your filing software will ask for their figures from their return."
+    ]);
+  }
 
   if (d.seNet >= TAX.selfEmploymentTrigger) {
     h += card("flag", "Gig income needs two extra schedules", [
@@ -1541,6 +1659,9 @@ function buildPlan() {
           ? "Up to " + money(TAX.aotcRefundable) + " of it is refundable, meaning it can produce a refund even if you owe no tax."
           : "Because you are under " + TAX.studentAgeLimit + " and have a living parent, the refundable portion is disallowed unless you provided more than half your own support from earned income. The credit will offset tax you owe but will not generate a refund on its own.")
         : "The Lifetime Learning Credit is entirely nonrefundable. It reduces tax you owe and stops at zero, so with little or no tax liability it may be worth nothing this year.",
+      d.creditTotal > 0
+        ? "Based on " + money(d.creditExpenses) + " of expenses left after tax-free aid, it is worth about <strong>" + money(d.creditTotal) + "</strong> to you this year, already counted in the estimate above."
+        : "",
       d.loanDeduction > 0
         ? "You can also deduct " + money(d.loanDeduction) + " of student loan interest without itemizing. That is already reflected in the estimate above."
         : "Student loan interest is deductible up to " + money(TAX.studentLoanInterestCap) + " once you start paying it, phasing out between " + money(TAX.studentLoanPhaseoutStart) + " and " + money(TAX.studentLoanPhaseoutEnd) + " of income."
@@ -1597,11 +1718,36 @@ function buildPlan() {
   if (s.thirdState) {
     stateBody.push("You also worked in a third state. Check whether it taxes nonresident wages and whether it has a reciprocity agreement with " + (s.resident || "your home state") + " before assuming a return is owed there.");
   }
-  if (A.extra.indexOf("moved") > -1) {
+  if (s.movedFrom) {
+    const m = s.movedMonth;
+    const before = m ? m - 1 : null;
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const moveText = "You moved from " + s.movedFrom + " to " + A.homestate + (m ? " in " + MONTHS[m - 1] : "") + ".";
+    const returnsText = (s.partYearFrom && s.resident)
+      ? " That means two part-year resident returns: " + s.movedFrom + " for the months before the move and " + A.homestate + " for the rest. Each taxes only the income you received while you lived there, plus anything earned from work inside its borders."
+      : (s.partYearFrom
+        ? " " + A.homestate + " has no income tax, so the only return is a " + s.movedFrom + " part-year resident return covering the months before the move."
+        : (s.resident
+          ? " " + s.movedFrom + " has no income tax, so the only return is a " + A.homestate + " part-year resident return covering the months after the move."
+          : " Neither state taxes wage income, so the move creates no state return."));
+    stateBody.push(moveText + returnsText);
+    if (before !== null && (s.partYearFrom || s.resident) && d.total > 0) {
+      /* A month-based split is only a starting point, so it is labelled
+         as one. Mid-month moves are counted from the start of the month. */
+      const share = before / 12;
+      const a = d.total * share, b = d.total - a;
+      stateBody.push("As a rough split, assuming income came in evenly across the year: about <strong>" + money(a) + "</strong> belongs to " + s.movedFrom +
+        " (" + before + " month" + (before === 1 ? "" : "s") + ") and about <strong>" + money(b) + "</strong> to " + A.homestate +
+        " (" + (12 - before) + " month" + (12 - before === 1 ? "" : "s") + "). Replace this with the real figures from your pay stubs: wages belong to the state you lived in on the day you were paid, and a summer job usually makes the split lopsided.");
+    }
+  } else if (A.extra.indexOf("moved") > -1) {
     stateBody.push("You moved during the year, so at least one of these is a part-year return rather than a full year one. Each state wants the income you earned while you were a resident there.");
   }
   stateBody.push("Attending school in another state does not change your domicile. Your license, voter registration, and permanent address determine it.");
   h += card("info", "State returns", stateBody);
+
+  const local = localTaxNotes(s);
+  if (local.length) h += card("flag", "Local income tax", local);
 
   const flags = [];
   if (A.marketplace === "yes") flags.push("You need <span class='formref'>Form 1095-A</span> before you file, and <span class='formref'>Form 8962</span> to reconcile the subsidy. Filing without it is the most common cause of a held refund.");

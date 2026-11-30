@@ -78,6 +78,8 @@
 
 .summary-refund .value { font-size: 27px; font-weight: 600; color: var(--forest); font-variant-numeric: tabular-nums; line-height: 1.2; }
 
+.summary-refund .value.is-pending { font-size: 16px; font-weight: 500; padding: 6px 0 4px; }
+
 .summary-refund .caveat { font-size: 12px; color: var(--slate); margin-top: 2px; }
 
 /* ---------- panels ---------- */
@@ -467,3 +469,14 @@
   .software-options, #guide-launch { display: none !important; }
   .guide-step { break-inside: avoid; }
 }
+
+/* ---------- demo polish ---------- */
+
+/* Keyboard shortcuts mean nothing on a phone. */
+@media (hover: none), (max-width: 700px) {
+  .kbd-hint { display: none; }
+}
+
+/* The footer link on the walkthrough sits inside a sentence, so it needs
+   an underline to read as a link at all. */
+.footer-legal a { text-decoration: underline; text-underline-offset: 2px; }

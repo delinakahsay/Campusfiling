@@ -153,6 +153,8 @@
       ["aotcRefundable", "American Opportunity refundable portion", MONEY],
       ["aotcLifetimeYears", "American Opportunity, years allowed", PLAIN],
       ["llcMax", "Lifetime Learning credit, maximum", MONEY],
+      ["educationPhaseoutStart", "Education credit phase-out starts", MONEY],
+      ["educationPhaseoutEnd", "Education credit phase-out ends", MONEY],
       ["studentLoanInterestCap", "Student loan interest deduction cap", MONEY],
       ["studentLoanPhaseoutStart", "Loan interest phase-out starts", MONEY],
       ["studentLoanPhaseoutEnd", "Loan interest phase-out ends", MONEY]
@@ -165,6 +167,9 @@
     ]],
     ["Other figures", [
       ["capitalLossLimit", "Capital loss deduction limit", MONEY],
+      ["capitalGainsZeroTop", "0% rate on gains and qualified dividends, up to", MONEY],
+      ["capitalGainsFifteenTop", "15% rate on gains and qualified dividends, up to", MONEY],
+      ["kiddieTaxThreshold", "Kiddie tax unearned income threshold", MONEY],
       ["mileageFirstHalf", "Mileage rate, first half", PERMILE],
       ["mileageSecondHalf", "Mileage rate, second half", PERMILE]
     ]],

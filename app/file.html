@@ -45,7 +45,7 @@
   <div class="wrap">
     <p class="eyebrow">Tax year <span data-tax="year">2026</span>, due <span data-tax="deadline">April 15, 2027</span></p>
     <h1 style="font-size:31px;margin-bottom:8px">Your filing walkthrough</h1>
-    <p>Your answers are not saved as you go. At the end you can save them to your account, or to a file you keep yourself, and pick them up later. Press Enter to move on, or Alt with the arrow keys to move between sections.</p>
+    <p>Your answers are not saved as you go. At the end you can save them to your account, or to a file you keep yourself, and pick them up later. <span class="kbd-hint">Press Enter to move on, or Alt with the arrow keys to move between sections.</span></p>
   </div>
 </div>
 
@@ -71,14 +71,14 @@
       <div class="summary-row"><span>Returns to file</span><span id="sum-ret">Federal only</span></div>
       <div class="summary-refund">
         <div class="label">Estimated federal refund</div>
-        <div class="value" id="sum-refund">$0</div>
+        <div class="value is-pending" id="sum-refund">Not calculated yet</div>
         <div class="caveat">Estimate only. Your software will compute the real number.</div>
       </div>
     </div>
 
     <div class="privacy-strip">
-      <p class="privacy-head"><span class="privacy-dot" aria-hidden="true"></span> Your documents never leave this tab</p>
-      <p>Your documents stay in this browser and are never stored. Your answers stay here too until you save them to your account. No Social Security number, no bank details. <a href="../privacy.html">How to verify this</a>.</p>
+      <p class="privacy-head"><span class="privacy-dot" aria-hidden="true"></span> Your documents are read in this tab</p>
+      <p>Your documents are read in this browser and never stored. Only if you ask the AI reader for help with one is its text, or a picture of the page, sent to be read, and nothing is kept. Your answers stay here until you save them to your account. No Social Security number, no bank details. <a href="../privacy.html">How to verify this</a>.</p>
       <button type="button" class="btn btn-ghost btn-sm" id="wipe">Erase everything now</button>
       <p class="privacy-confirm" id="wipe-confirm" hidden>
         <span>This clears every answer and removes every file.</span>
@@ -366,9 +366,19 @@
             <div class="money-wrap"><span>$</span><input type="number" id="dividends" min="0" placeholder="0" /></div>
           </div>
           <div class="field">
+            <label for="qualdiv">Of that, qualified dividends</label>
+            <small>Box 1b of the 1099-DIV. Taxed at a lower rate, often 0% for students</small>
+            <div class="money-wrap"><span>$</span><input type="number" id="qualdiv" min="0" placeholder="0" /></div>
+          </div>
+          <div class="field">
             <label for="gains">Stock or crypto gain or loss, 1099-B</label>
             <small>Any sale counts. Enter a loss as a negative number</small>
             <div class="money-wrap"><span>$</span><input type="number" id="gains" placeholder="0" /></div>
+          </div>
+          <div class="field">
+            <label for="ltgains">Of that gain, from things held over a year</label>
+            <small>The long-term part on the 1099-B. Taxed at a lower rate. Leave at 0 for a loss</small>
+            <div class="money-wrap"><span>$</span><input type="number" id="ltgains" min="0" placeholder="0" /></div>
           </div>
           <div class="field">
             <label for="unemp">Unemployment, 1099-G</label>
@@ -539,7 +549,53 @@
             </select>
           </div>
         </div>
+        <div class="grid-fields" id="moved-fields" hidden>
+          <div class="field">
+            <label for="movedfrom">State you moved from</label>
+            <small>You told us you moved during the year. Your home state above is where you live now</small>
+            <select id="movedfrom"></select>
+          </div>
+          <div class="field">
+            <label for="movedmonth">Month you moved</label>
+            <select id="movedmonth">
+              <option value="">Select</option>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+        </div>
         <div class="note" id="state-note" hidden></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Local taxes</legend>
+        <p class="help">Most places have none. A handful of cities, counties and school districts tax wages on their own, and students miss them because they are not on the federal or state forms.</p>
+        <div class="field">
+          <label for="localtax">Did you live or work in any of these during the year?</label>
+          <select id="localtax">
+            <option value="">Select</option>
+            <option value="none">None of these, or I am not sure</option>
+            <option value="nyc">Lived in New York City</option>
+            <option value="yonkers">Lived or worked in Yonkers</option>
+            <option value="phl">Lived or worked in Philadelphia</option>
+            <option value="pa">Lived or worked elsewhere in Pennsylvania</option>
+            <option value="oh">Lived or worked in an Ohio city or school district</option>
+            <option value="mi">Lived or worked in Detroit or another Michigan city</option>
+            <option value="mo">Lived or worked in Kansas City or St. Louis</option>
+            <option value="ky">Lived or worked in a Kentucky city or county</option>
+            <option value="other">Somewhere else with a local income tax</option>
+          </select>
+        </div>
       </fieldset>
 
       <div class="panel-actions"><button type="button" class="btn btn-ghost" data-back="7">Back</button><div class="spacer"></div><span class="error" role="alert" tabindex="-1" data-err="7"></span><button type="button" class="btn btn-green" data-next="7">Build my filing plan</button></div>
@@ -573,7 +629,7 @@
   <div class="wrap">
     <div class="footer-legal" style="padding-top:0;border:none">
       <p>Campus Filing is a student project. It is educational software, not tax preparation, and it does not transmit returns. Figures reflect tax year <span data-tax="year">2026</span> rules published in IRS Revenue Procedure 2025-32 and should be confirmed against IRS Publication 501, Publication 970, and your state revenue department before you file.</p>
-      <p>No Social Security numbers, bank account numbers, or uploaded documents are collected or transmitted. <a href="../privacy.html">How we handle data</a></p>
+      <p>No Social Security numbers or bank account numbers are ever collected, and no document is ever stored. <a href="../privacy.html">How we handle data</a></p>
       <p>Copyright 2026 Campus Filing, a student project at the George Washington University School of Business. Not affiliated with the Internal Revenue Service.</p>
       <p class="footer-theme"><button type="button" class="btn btn-ghost btn-sm" id="theme-toggle" aria-pressed="false">Switch to dark</button></p>
       </div>
